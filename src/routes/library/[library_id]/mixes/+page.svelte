@@ -38,6 +38,8 @@ $effect(() => {
 
 const pourVous = $derived(mixesForYou(genres, hires, $t));
 const perso = $derived(createdMixes($playlistStore.playlists, $t));
+// «今日推荐» a sa propre catégorie, jamais dans « Vos mix ».
+const dailyPlaylist = $derived($playlistStore.playlists.find((p) => p.name === "今日推荐"));
 // Les genres déjà mis en avant ne reviennent pas plus bas.
 const parGenre = $derived(mixGenres(genres, $t).filter((m) => !pourVous.some((p) => p.cle === m.cle)));
 const decennies = $derived(decadeMixes($libraryContentStore.albums, $t).reverse());
@@ -94,6 +96,17 @@ const grille = "grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-x-5 gap
 
     <div class="flex-1 min-h-0 overflow-y-auto scrollbar-app pl-4 md:pl-8 pr-10 md:pr-14 pb-16">
       <div class="@container flex flex-col gap-12 pt-3">
+        {#if dailyPlaylist}
+          <section>
+            {@render titre($t("home.daily_recommend"), $t("home.daily_recommend_desc"))}
+            <div class={grille}>
+              <MixCard {libraryId} cle="daily-{dailyPlaylist.id}" source={{ playlistId: dailyPlaylist.id }}
+                       type={$t("home.daily_recommend")} nom={dailyPlaylist.name} h={4} variante="carre"
+                       aide={dailyPlaylist.description ?? $t("home.daily_recommend_desc")} actions={[]} />
+            </div>
+          </section>
+        {/if}
+
         {#if !charge}
           <section>
             {@render titre($t("home.for_you"), $t("home.for_you_desc"))}

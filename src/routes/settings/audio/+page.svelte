@@ -43,9 +43,10 @@
   const exclusif = $derived(outputMode === "exclusive");
   const faibleLatence = $derived(outputMode === "low_latency");
   const dop = $derived($settingsStore.dsd_dop === "true");
-  // Sous Windows, le DoP passe par WASAPI exclusif ; ailleurs il a son propre chemin.
+  // Sous Windows, le DoP passe par WASAPI exclusif ; ailleurs il a son propre
+  // chemin.
   const dopDisponible = $derived(!surWindows || exclusif);
-  // Trois modes mutuellement exclusifs ; un seul appel settingsStore (donc un
+  // Quatre modes mutuellement exclusifs ; un seul appel settingsStore (donc un
   // seul applyOutputChange) évite de redémarrer deux fois la lecture.
   function setOutputMode(mode: string) {
     void settingsStore.set("output_mode", mode);
@@ -194,7 +195,7 @@
     </OptionBlock>
   {:else}
   <OptionBlock keywords="{$t('settings.output_mode')} {$t('settings.output_shared')} {$t('settings.output_exclusive')} wasapi alsa bit-perfect IAudioClient3" class="flex flex-col gap-4 p-4">
-    <div class="grid {surWindows ? 'grid-cols-3' : 'grid-cols-2'} max-sm:grid-cols-1 gap-3" role="radiogroup" aria-label={$t("settings.output_mode")}>
+    <div class="grid {surWindows ? 'grid-cols-4' : 'grid-cols-2'} max-sm:grid-cols-1 gap-3" role="radiogroup" aria-label={$t("settings.output_mode")}>
       <ChoiceTile
         title={$t("settings.output_shared")}
         desc={$t(`settings.output_shared_desc_${plateforme}`)}

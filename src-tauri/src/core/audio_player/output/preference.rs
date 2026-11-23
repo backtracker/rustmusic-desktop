@@ -12,8 +12,9 @@ use super::types::AudioBackend;
 
 /// Mode de sortie choisi par l'utilisateur :
 /// `0` = partagé (CPAL), `1` = partagé IAudioClient3 faible latence,
-/// `2` = exclusif (bit-perfect). Remplace l'ancien booléen `WASAPI_EXCLUSIVE`
-/// tout en restant compatible avec la commande historique `set_wasapi_exclusive`.
+/// `2` = exclusif (bit-perfect). L'ancien `3` (ASIO natif, retiré) est converti en `2`.
+/// Remplace l'ancien booléen `WASAPI_EXCLUSIVE` tout en restant compatible
+/// avec la commande historique `set_wasapi_exclusive`.
 static OUTPUT_MODE: AtomicU8 = AtomicU8::new(0);
 
 /// Épisode de podcast en cours : sortie partagée, la seule où la vitesse de lecture s'applique.
@@ -66,6 +67,14 @@ mod tests {
         assert_eq!(current_preference(), AudioBackend::CpalShared);
         set_output_mode(2);
         assert_eq!(current_preference(), AudioBackend::platform_exclusive().unwrap_or(AudioBackend::CpalShared));
+        // L'ancien mode ASIO (3) est retiré : un réglage persisté bascule en exclusif.
+        set_output_mode(3);
+        assert_eq!(output_mode(), 2);
+        assert_eq!(current_preference(), AudioBackend::platform_exclusive().unwrap_or(AudioBackend::CpalShared));
+        assert!(!asio_dsd_selected());
+        // clamp : au-delà de 3 on plafonne à 2 (mode maximal désormais).
+        set_output_mode(9);
+        assert_eq!(output_mode(), 2);
         // Remet le partagé pour ne pas polluer les autres tests du binaire.
         set_output_mode(0);
     }
@@ -92,7 +101,9 @@ pub fn current_preference() -> AudioBackend {
         return AudioBackend::CpalShared;
     }
     match OUTPUT_MODE.load(Ordering::Relaxed) {
-        2 => AudioBackend::platform_exclusive().unwrap_or(AudioBackend::CpalShared),
+        // 2 = exclusif ; 3 = ancien mode ASIO désormais retiré, reinterpreté
+        // comme exclusif pour ne pas laisser un réglage persisté sans sortie.
+        2 | 3 => AudioBackend::platform_exclusive().unwrap_or(AudioBackend::CpalShared),
         1 => {
             #[cfg(target_os = "windows")]
             {
@@ -108,10 +119,20 @@ pub fn current_preference() -> AudioBackend {
     }
 }
 
+/// ASIO natif DSD désactivé (mode retiré de l'interface et du moteur).
+/// Conservé uniquement pour ne pas casser les appels existants.
+pub fn asio_dsd_selected() -> bool {
+    false
+}
+
 /// Met à jour le mode de sortie (0 = partagé, 1 = faible latence, 2 = exclusif).
-/// Effet au PROCHAIN morceau lu ; les lectures en cours ne sont pas interrompues.
+/// L'ancienne valeur 3 (ASIO) est convertie en 2. Effet au PROCHAIN morceau lu ;
+/// les lectures en cours ne sont pas interrompues.
 pub fn set_output_mode(mode: u8) {
-    let mode = mode.min(2);
+    let mode = match mode.min(3) {
+        3 => 2, // ancien mode ASIO retiré
+        m => m,
+    };
     OUTPUT_MODE.store(mode, Ordering::Relaxed);
     log::info!("🎚️  Mode de sortie : {}", match mode {
         1 => "partagé faible latence (IAudioClient3)",

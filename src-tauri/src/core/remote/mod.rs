@@ -101,7 +101,8 @@ impl Backend {
                 if username.trim().is_empty() {
                     return Err("nom d'utilisateur requis".into());
                 }
-                let (s, mut info) = Jellyfin::connect(url, username, password, api_key).await?;
+                let (mut s, mut info) = Jellyfin::connect(url, username, password, api_key).await?;
+                s.emby = kind == Kind::Emby;
                 if kind == Kind::Emby {
                     // Le client Jellyfin renseigne `kind: jellyfin` ; on stamp Emby pour l'affichage.
                     info.kind = Some(Kind::Emby.as_str().to_string());
@@ -131,9 +132,10 @@ impl Backend {
             }),
             Kind::Jellyfin | Kind::Emby => {
                 let user_id = stored.user_id.ok_or_else(missing)?;
+                let emby = kind == Kind::Emby;
                 let j = match (stored.api_key, stored.token) {
-                    (Some(key), _) => Jellyfin { base: url, token: key, user_id, api_key: true },
-                    (None, Some(token)) => Jellyfin { base: url, token, user_id, api_key: false },
+                    (Some(key), _) => Jellyfin { base: url, token: key, user_id, api_key: true, emby },
+                    (None, Some(token)) => Jellyfin { base: url, token, user_id, api_key: false, emby },
                     _ => return Err(missing()),
                 };
                 if kind == Kind::Emby { Backend::Emby(j) } else { Backend::Jellyfin(j) }
@@ -260,7 +262,7 @@ mod tests {
 
     #[test]
     fn stored_credentials_round_trip() {
-        let j = Backend::Jellyfin(Jellyfin { base: "http://nas:8096".into(), token: "tok".into(), user_id: "u1".into(), api_key: false });
+        let j = Backend::Jellyfin(Jellyfin { base: "http://nas:8096".into(), token: "tok".into(), user_id: "u1".into(), api_key: false, emby: false });
         let back = Backend::restore(Kind::Jellyfin, "http://nas:8096".into(), "david".into(), j.stored()).unwrap();
         assert!(matches!(back, Backend::Jellyfin(ref x) if x.token == "tok" && x.user_id == "u1" && !x.api_key));
         let s = Backend::Subsonic(Subsonic { base: "http://nas:4533".into(), auth: Auth::ApiKey("k".into()) });
@@ -270,7 +272,7 @@ mod tests {
         assert_eq!(Kind::parse("Emby"), Kind::Emby);
         assert_eq!(Kind::Emby.as_str(), "emby");
         let back = Backend::restore(Kind::Emby, "http://nas:8096".into(), "david".into(), j.stored()).unwrap();
-        assert!(matches!(back, Backend::Emby(ref x) if x.token == "tok" && x.user_id == "u1"));
+        assert!(matches!(back, Backend::Emby(ref x) if x.token == "tok" && x.user_id == "u1" && x.emby));
         assert_eq!(back.kind(), Kind::Emby);
         assert_eq!(Kind::parse("navidrome"), Kind::Subsonic);
         assert_eq!((source_of("remote://12/al/s"), source_of(r"C:\Musique\a.flac"), source_of("remote://x/a")), (12, 0, 0));

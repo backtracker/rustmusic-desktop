@@ -1,6 +1,7 @@
 //! Toutes les commandes appelables depuis l'interface, rangées comme `commands/`.
 //! Une commande ajoutée doit l'être ici, sinon `invoke` ne la trouve pas.
 
+use super::ai::ai_command;
 use super::app::{platform_command, profil_command, settings_command, system_command};
 use super::audio::{audio_command, device_command, wasapi_command};
 use super::library::{artist_image_command, artist_split_command, audit_command, composer_command, library_command, pin_command, search_command, sidebar_command};
@@ -26,6 +27,12 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         settings_command::set_setting,
         settings_command::get_all_settings,
         settings_command::reset_application,
+        // ─── ai / 今日推荐 ───
+        ai_command::test_llm_connection,
+        ai_command::get_daily_recommendation,
+        ai_command::renew_daily_recommendation,
+        ai_command::record_play_event,
+        ai_command::record_search,
         system_command::get_render_mode,
         crate::core::launch_args::take_launch_commands,
         system_command::get_light_effects_auto,

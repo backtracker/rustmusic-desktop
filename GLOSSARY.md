@@ -1,6 +1,6 @@
 # 术语表
 
-本表统一简体中文界面用词，供翻译与后续语言维护引用。专有名词（品牌、服务、协议）保持原文不译。
+本表统一简体中文界面用词，供翻译与后续语言维护引用。专有名词（品牌、服务、协议）及音频技术术语保持原文不译。
 
 ## 核心概念
 
@@ -16,6 +16,7 @@
 | playlist | 播放列表 | |
 | smart playlist | 智能播放列表 | |
 | auto playlist | 自动播放列表 | |
+| daily recommendation | 今日推荐 | 由 LLM 依据聚合库特征与口味画像生成的真播放列表（内部 `is_mix=1`），与已有的「每日混歌 / mix of the day」区分 |
 | folder | 文件夹 | |
 | file | 文件 | |
 | cover | 封面 | |
@@ -57,14 +58,6 @@
 | export | 导出 | |
 | storage | 存储 | |
 | server | 服务器 | |
-| sample rate | 采样率 | |
-| bit depth | 位深 | |
-| bit perfect | 位完美 | |
-| exclusive mode | 独占模式 | |
-| shared mode | 共享模式 | |
-| low-latency shared mode | 低延迟共享模式 | WASAPI IAudioClient3 低周期共享流；非位完美 |
-| native DSD | 原生 DSD | |
-| replay gain | 回放增益 | |
 | output | 输出 | |
 | network | 网络 | |
 | shortcuts | 快捷键 | |
@@ -84,8 +77,13 @@
 | now playing | 正在播放 | |
 | enlarged cover | 放大封面 | |
 
-## 专有名词（保持原文）
+## 专有名词 / 技术术语（保持原文）
 
-Last.fm · ListenBrainz · Jellyfin · Navidrome · Subsonic · TrueNAS · Synology · Sonos · Deezer · Wikipedia · DLNA · UPnP · RSS · OPML · AAC · MP3 · HLS · MPRIS · SMTC · DAC · DSD · FLAC · M3U · M3U8 · ReplayGain
+- 品牌与服务：Last.fm · ListenBrainz · Jellyfin · Navidrome · Subsonic · TrueNAS · Synology · Sonos · Deezer · Wikipedia · foobar2000 · VLC · Winamp
+- 协议与格式：DLNA · UPnP · RSS · OPML · AAC · MP3 · HLS · FLAC · ALAC · WAV · M3U · M3U8 · DSD · PCM · DoP
+- 系统接口：WASAPI · ASIO · ALSA · CoreAudio · PipeWire · IAudioClient3 · MPRIS · SMTC · DAC · hog mode
+- 音频功能与技术名：Bit-perfect · Replay Gain · Native DSD · Exclusive mode · Shared mode · Low latency · Sample rate · Bit depth · Resampling · Blackman-Harris
+- 音质档位：CD quality · Lossless · High resolution · Lossy · Hi-Res · Studio quality · Beyond CD quality
 
 > 注：`Wikipédia` 是 Wikipedia 的法语拼写，中文界面按专有名词保持 `Wikipedia` 原文。
+> 注：`共享`（网络共享 / 分享）、`独占`（动词，接管设备）是普通中文词，不是 `Shared mode` / `Exclusive mode`，不在此列。

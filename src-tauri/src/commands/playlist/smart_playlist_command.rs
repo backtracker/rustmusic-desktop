@@ -158,6 +158,9 @@ pub async fn update_smart_playlist(
     icon: Option<String>,
     rules: rules::SmartRules,
 ) -> Result<(), String> {
+    if crate::core::daily_recommendation::is_daily_playlist(&state.pool, playlist_id).await {
+        return Err(format!("update_smart_playlist: {playlist_id} est une playlist système"));
+    }
     rules::build_where(&rules)?;
     rules::build_order(&rules.limit)?;
 

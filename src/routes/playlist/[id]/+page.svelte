@@ -147,17 +147,19 @@
     {libraryId}
     emptyTitle={$t("playlist_page.empty_playlist")}
     emptyDesc={$t("playlist_page.empty_playlist_desc")}
-    onremove={shown.is_smart ? undefined : remove}
+    onremove={shown.is_smart || shown.name === "今日推荐" ? undefined : remove}
     removeLabel={$t("playlist_page.remove_playlist")}
   >
     {#snippet actions()}
-      <!-- Une playlist auto se modifie par ses règles, pas par sa liste. -->
-      <RoundButton icon={shown?.is_smart ? "lucide:sparkles" : "material-symbols:edit-outline-rounded"}
-                   title={shown?.is_smart ? $t("playlist_page.rules") : $t("playlist_page.modify")} onclick={edit} />
+      {#if shown.name !== "今日推荐"}
+        <!-- Une playlist auto se modifie par ses règles, pas par sa liste. -->
+        <RoundButton icon={shown?.is_smart ? "lucide:sparkles" : "material-symbols:edit-outline-rounded"}
+                     title={shown?.is_smart ? $t("playlist_page.rules") : $t("playlist_page.modify")} onclick={edit} />
+        <RoundButton icon="material-symbols:delete-outline-rounded" title={$t("playlist_page.delete_playlist")} onclick={() => (confirmDelete = true)} />
+      {/if}
       <RoundButton icon={pinned ? "material-symbols:keep-rounded" : "material-symbols:keep-outline-rounded"}
                    title={pinned ? $t("sidebar.unpin") : $t("sidebar.pin")}
                    onclick={() => playlistStore.setPinned(playlistId, !pinned)} />
-      <RoundButton icon="material-symbols:delete-outline-rounded" title={$t("playlist_page.delete_playlist")} onclick={() => (confirmDelete = true)} />
     {/snippet}
   </PlaylistTracksView>
 {/if}

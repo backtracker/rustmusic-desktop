@@ -166,10 +166,12 @@
     {$t('playlist.play')}
   </button>
 
-  <button class="{ligne} text-(--rg-tx) hover:bg-(--rg-s2) dark:hover:bg-[#252b28]" onclick={edit}>
-    <Icon icon={playlist.is_smart ? 'lucide:sparkles' : 'lucide:pen-line'} width="14" class="opacity-60" />
-    {playlist.is_smart ? $t('playlist.edit_rules') : $t('playlist.edit')}
-  </button>
+  {#if playlist.name !== "今日推荐"}
+    <button class="{ligne} text-(--rg-tx) hover:bg-(--rg-s2) dark:hover:bg-[#252b28]" onclick={edit}>
+      <Icon icon={playlist.is_smart ? 'lucide:sparkles' : 'lucide:pen-line'} width="14" class="opacity-60" />
+      {playlist.is_smart ? $t('playlist.edit_rules') : $t('playlist.edit')}
+    </button>
+  {/if}
 
   {#if playlist.server_id}
     <button class="{ligne} text-(--rg-tx) hover:bg-(--rg-s2) dark:hover:bg-[#252b28]" onclick={keepOffline}>

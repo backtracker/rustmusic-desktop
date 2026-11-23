@@ -104,6 +104,11 @@ export type AppSettings = {
   sidebar_footer_collapsed: string;
   // 'true' | 'false' — termes techniques soulignés, expliqués au clic.
   show_help_bubbles: string;
+  // Configuration du LLM pour «今日推荐» : endpoint OpenAI-compatible, clé, modèle.
+  ai_enabled: string;                  // 'true' | 'false' — fonction «今日推荐» active
+  ai_endpoint: string;                 // base URL, ex. https://api.openai.com/v1
+  ai_api_key: string;                  // stockée en clair dans la table settings (pas de keyring)
+  ai_model: string;                    // nom du modèle passé à /chat/completions
 };
 
 export const settingsDefaults: AppSettings = {
@@ -176,13 +181,18 @@ export const settingsDefaults: AppSettings = {
   show_pinned_artists: 'true',
   sidebar_footer_collapsed: 'false',
   show_help_bubbles: 'true',
+  ai_enabled: 'false',
+  ai_endpoint: '',
+  ai_api_key: '',
+  ai_model: '',
 };
 
 // Actions spéciales par clé — exécutées APRÈS la sauvegarde en BDD
 // C'est ici qu'on câble les effets réels de chaque paramètre
 /** 'shared' | 'low_latency' | 'exclusive' → 0 | 1 | 2 (voir preference.rs). */
 export function outputModeToU8(mode: string): number {
-  return mode === 'exclusive' ? 2 : mode === 'low_latency' ? 1 : 0;
+  // Ancien réglage 'asio' (mode retiré) : bascule en exclusif bit-perfect.
+  return mode === 'exclusive' || mode === 'asio' ? 2 : mode === 'low_latency' ? 1 : 0;
 }
 
 const sideEffects: Partial<Record<keyof AppSettings, (value: string) => Promise<void>>> = {
@@ -387,6 +397,13 @@ export const settingsStore = {
       // Migration : les utilisateurs qui avaient activé l'ancien toggle
       // `wasapi_exclusive` basculent en mode exclusif sans perdre leur choix.
       if (!('output_mode' in all) && all.wasapi_exclusive === 'true') {
+        settingsWriter.update(state => ({ ...state, output_mode: 'exclusive' }));
+        void invoke('set_setting', { key: 'output_mode', value: 'exclusive' });
+      }
+
+      // Ancien mode ASIO (retiré) : converti en exclusif pour ne pas laisser
+      // une valeur que l'interface ne sait plus afficher.
+      if (all.output_mode === 'asio') {
         settingsWriter.update(state => ({ ...state, output_mode: 'exclusive' }));
         void invoke('set_setting', { key: 'output_mode', value: 'exclusive' });
       }

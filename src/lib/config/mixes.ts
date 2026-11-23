@@ -19,6 +19,8 @@ export type SpecMix = {
   court?: string;
   /** Mix créé : la playlist auto qui le porte. */
   playlist?: Playlist;
+  /** «今日推荐» : playlist système, ni éditable, ni supprimable, ni redessinable. */
+  system?: boolean;
 };
 
 type T = (cle: string) => string;
@@ -75,9 +77,10 @@ export function decadeMixes(albums: AlbumListView[], t: T): SpecMix[] {
 /** Les mix créés : des playlists auto marquées « mix ». */
 export function createdMixes(playlists: Playlist[], t: T): SpecMix[] {
   return playlists
-    .filter((p) => p.is_mix)
+    // «今日推荐» a sa propre section sur l'accueil : jamais dans les mix créés.
+    .filter((p) => p.is_mix && p.name !== "今日推荐")
     .map((p) => ({
       cle: `perso:${p.id}`, type: t("mix_view.custom_kind"), nom: p.name, aide: p.name, h: hue(p.name),
-      source: { playlistId: p.id }, playlist: p,
+      source: { playlistId: p.id }, playlist: p, system: p.name === "今日推荐",
     }));
 }

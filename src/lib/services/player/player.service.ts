@@ -20,6 +20,7 @@ import { podcastQueue } from "#lib/stores/podcast/podcastQueue.store";
 import { playbackSpeed } from "#lib/stores/player/playbackSpeed.store";
 import { chapters } from "#lib/stores/podcast/chapters.store";
 import { playStats, type PlayStats } from "#lib/stores/player/playStats.store";
+import { recordPlayEvent } from "#lib/services/ai/ai.service";
 
 /** Morceau d'un serveur injoignable ou désactivé : sauté à l'enchaînement. */
 const skipUnavailable = (track: QueueTrack) => serverStore.unavailable(track.path);
@@ -248,6 +249,14 @@ class PlayerService {
             }
             playStartedAt = 0;
 
+            // «今日推荐» : une fin naturelle est un signal positif (ticket 01).
+            const endedQueue = get(queueState);
+            const endedPath = endedQueue.tracks[endedQueue.currentIndex]?.path;
+            const endedProfil = currentProfilId();
+            if (endedProfil != null && endedPath) {
+                recordPlayEvent(endedProfil, endedPath, "completed").catch(() => {});
+            }
+
             // Sleep timer « fin de piste » : on stoppe au lieu d'enchaîner.
             if (sleepTimer.consumeEndOfTrack()) {
                 this.stopPlay();
@@ -390,6 +399,10 @@ class PlayerService {
             }
 
             const track = advanced.track;
+            const advancedProfil = currentProfilId();
+            if (advancedProfil != null && track.path) {
+                recordPlayEvent(advancedProfil, track.path, "start").catch(() => {});
+            }
 
             // L'enchaînement sans blanc change de morceau sans repasser par
             // `playFile` : sans cette remise à zéro, le morceau promu ne serait
@@ -540,6 +553,7 @@ class PlayerService {
             if (profilId != null) {
                 await invoke<void>("insert_recent_file", { profilId, path: track.path });
                 invoke("scrobble_now_playing", { profilId, path: track.path }).catch(() => {});
+                recordPlayEvent(profilId, track.path, "start").catch(() => {});
             }
 
             recent.refreshRecent();
@@ -788,6 +802,10 @@ class PlayerService {
             if (episode) await this.playFile(episode, true);
             return;
         }
+        const skipQueue = get(queueState);
+        const skipPath = skipQueue.tracks[skipQueue.currentIndex]?.path;
+        const skipProfil = currentProfilId();
+        if (skipProfil != null && skipPath) recordPlayEvent(skipProfil, skipPath, "skipped").catch(() => {});
         await this.stopPlay();
         queueState.previous();
     }
@@ -802,6 +820,10 @@ class PlayerService {
             if (episode) await this.playFile(episode, true);
             return;
         }
+        const skipQueue = get(queueState);
+        const skipPath = skipQueue.tracks[skipQueue.currentIndex]?.path;
+        const skipProfil = currentProfilId();
+        if (skipProfil != null && skipPath) recordPlayEvent(skipProfil, skipPath, "skipped").catch(() => {});
         await this.stopPlay();
         queueState.next(skipUnavailable);
     }

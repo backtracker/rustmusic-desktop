@@ -45,8 +45,14 @@ pub async fn get_playlist_tracks_view(
             }
         }
 
+        let source = crate::repository::playlist::playlist_repository::PlaylistRepository::source_of(&state.pool, playlist_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        // source_id < 0 : playlist système «今日推荐» — elle couvre TOUTES les
+        // bibliothèques du profil (locales ET Emby/Jellyfin), sans filtre de source.
+        let source = if source < 0 { None } else { Some(source) };
         let calculees =
-            crate::core::smart_playlist::engine::evaluate(&state.pool, playlist_id, &rules, Some(crate::repository::playlist::playlist_repository::PlaylistRepository::source_of(&state.pool, playlist_id).await.map_err(|e| e.to_string())?)).await?;
+            crate::core::smart_playlist::engine::evaluate(&state.pool, playlist_id, &rules, source).await?;
 
         let ids: Vec<String> = calculees.into_iter().map(|t| t.library_track_id).collect();
         let pistes = fill_in_order(&state.pool, &ids).await?;

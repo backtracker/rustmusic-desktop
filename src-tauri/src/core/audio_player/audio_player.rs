@@ -156,6 +156,11 @@ impl AudioPlayer {
         log::debug!("🎵 Fichier sélectionné : {:?}", file_path);
 
         self.is_stopped.store(false, Ordering::SeqCst);
+        // Un nouveau morceau démarre TOUJOURS en lecture. Sans ce reset, le
+        // chemin « outputStale » (changement de sortie pendant une pause, puis
+        // reprise) relançait `play_file` avec `is_paused` encore à true : le
+        // renderer (ASIO comme DoP) ne sortait alors que du silence DSD 0x69.
+        self.is_paused.store(false, Ordering::SeqCst);
         self.is_stream_alive.store(true, Ordering::SeqCst);
 
         // Clone pour le thread (on garde la pause synchronisée)
@@ -1157,6 +1162,23 @@ impl AudioPlayer {
     // Pipeline : DsdDecoder → DsdToPcmConverter → Resampler → RingBuffer → CPAL
     // Pas de FullBuffer (overkill pour DSD : 80 Mo en RAM pour 4 min stéréo).
     // ============================================================================
+    /// Ouvre le décodeur conteneur DSD (DSF/DFF) pour un chemin source donné.
+    fn open_dsd_decoder(
+        source: &std::path::Path,
+    ) -> Result<Box<dyn DsdContainerReader + Send>, Box<dyn std::error::Error>> {
+        let ext = source
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        let decoder: Box<dyn DsdContainerReader + Send> = match ext.as_str() {
+            "dsf" => Box::new(DsfDecoder::open(source)?),
+            "dff" => Box::new(DffDecoder::open(source)?),
+            other => return Err(format!("Extension {:?} non supportée par le pipeline DSD", other).into()),
+        };
+        Ok(decoder)
+    }
+
     fn play_dsd_file_thread(
         app_handle: AppHandle,
         file_path: PathBuf,
@@ -1183,17 +1205,10 @@ impl AudioPlayer {
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
 
-        let decoder: Box<dyn DsdContainerReader + Send> = match ext.as_str() {
-            "dsf" => Box::new(DsfDecoder::open(&source)?),
-            "dff" => Box::new(DffDecoder::open(&source)?),
-            other => {
-                return Err(format!(
-                    "Extension {:?} non supportée par le pipeline DSD",
-                    other
-                )
-                .into())
-            }
-        };
+        // `mut` : le backend ASIO natif consomme le décodeur ; en cas d'échec on
+        // le réouvre pour le chemin DoP/PCM (décision ticket 04 Q6).
+        #[allow(unused_mut)]
+        let mut decoder: Box<dyn DsdContainerReader + Send> = Self::open_dsd_decoder(&source)?;
 
         let dsd_rate = decoder.sample_rate();
         let channel_count = decoder.channel_count();

@@ -6,4 +6,5 @@ pub mod audio;
 pub mod network;
 pub mod online;
 pub mod app;
+pub mod ai;
 pub mod handler;

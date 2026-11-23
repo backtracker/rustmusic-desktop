@@ -217,6 +217,9 @@ pub async fn update_playlist(
     state: State<'_, AppState>,
     payload: UpdatePlaylistPayload,
 ) -> Result<Playlist, String> {
+    if crate::core::daily_recommendation::is_daily_playlist(&state.pool, payload.id).await {
+        return Err(format!("update_playlist: {} est une playlist système", payload.id));
+    }
 
     let existing: Playlist = match PlaylistRepository::find_by_id(&state.pool, payload.id).await {
         Ok(Some(playlist)) => playlist,
@@ -279,6 +282,9 @@ pub async fn delete_playlist(
     state: State<'_, AppState>,
     playlist_id: i64,
 ) -> Result<(), String> {
+    if crate::core::daily_recommendation::is_daily_playlist(&state.pool, playlist_id).await {
+        return Err(format!("delete_playlist: {playlist_id} est une playlist système"));
+    }
 
     let remote = playlist_service::remote_of(&state.pool, playlist_id).await;
     // Son fichier exporté part avec elle.

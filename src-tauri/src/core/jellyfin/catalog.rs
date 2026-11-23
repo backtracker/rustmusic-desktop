@@ -225,24 +225,104 @@ impl Server {
 
     pub async fn set_favorite(&self, song_id: &str, on: bool) -> Result<(), String> {
         let method = if on { reqwest::Method::POST } else { reqwest::Method::DELETE };
-        self.send(method, &format!("/Users/{}/FavoriteItems/{song_id}", self.user_id), &[], None).await.map(|_| ())
+        // Emby répond 400 à un POST sans corps ; `{}` suffit et passe aussi sur Jellyfin.
+        let body = on.then(|| json!({}));
+        self.send(method, &format!("/Users/{}/FavoriteItems/{song_id}", self.user_id), &[], body).await.map(|_| ())
     }
 
     /// Écoute comptée, à l'instant donné (millisecondes).
     pub async fn mark_played(&self, song_id: &str, at_ms: i64) -> Result<(), String> {
-        let at = chrono::DateTime::from_timestamp_millis(at_ms).unwrap_or_else(chrono::Utc::now).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
-        self.send(reqwest::Method::POST, &format!("/Users/{}/PlayedItems/{song_id}", self.user_id), &[("datePlayed", &at)], None).await.map(|_| ())
+        let mut params: Vec<(&str, String)> = Vec::new();
+        if !self.emby {
+            // Jellyfin accepte ce format ; Emby le rejette (500) : on compte l'écoute « maintenant ».
+            let at = chrono::DateTime::from_timestamp_millis(at_ms).unwrap_or_else(chrono::Utc::now).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+            params.push(("datePlayed", at));
+        }
+        let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        self.send(reqwest::Method::POST, &format!("/Users/{}/PlayedItems/{song_id}", self.user_id), &params, Some(json!({}))).await.map(|_| ())
     }
 
     /// « En cours de lecture », pour les autres applis du serveur.
     pub async fn now_playing(&self, song_id: &str) -> Result<(), String> {
-        self.send(reqwest::Method::POST, "/Sessions/Playing", &[], Some(json!({ "ItemId": song_id, "CanSeek": true }))).await.map(|_| ())
+        // Emby exige un `PlaySessionId` (sinon 400 « Value cannot be null (key) »).
+        let body = json!({ "ItemId": song_id, "CanSeek": true, "PlaySessionId": uuid::Uuid::new_v4().to_string() });
+        self.send(reqwest::Method::POST, "/Sessions/Playing", &[], Some(body)).await.map(|_| ())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// Serveur factice reproduisant le contrat d'écriture d'Emby 4.10 : POST sans corps → 400,
+    /// `datePlayed` → 400, `Sessions/Playing` sans `PlaySessionId` → 400. `strict = false`
+    /// simule Jellyfin, qui attend au contraire `datePlayed` sur `PlayedItems`.
+    async fn mock_write_server(strict: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+        use axum::{extract::Request, http::StatusCode, Router};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let app = Router::new().fallback(move |req: Request| {
+            let log = log.clone();
+            async move {
+                let method = req.method().to_string();
+                let uri = req.uri().to_string();
+                let raw = axum::body::to_bytes(req.into_body(), 1_048_576).await.unwrap_or_default();
+                let body = String::from_utf8_lossy(&raw).to_string();
+                log.lock().unwrap().push(format!("{method} {uri} {body}"));
+
+                let mut invalid = method == "POST" && body.trim().is_empty();
+                if strict {
+                    invalid |= uri.contains("datePlayed");
+                } else if uri.contains("/PlayedItems/") && !uri.contains("datePlayed") {
+                    invalid = true;
+                }
+                if uri.contains("/Sessions/Playing") && !body.contains("PlaySessionId") {
+                    invalid = true;
+                }
+                let status = if invalid { StatusCode::BAD_REQUEST } else { StatusCode::OK };
+                (status, "{}".to_string())
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    #[tokio::test]
+    async fn emby_writes_satisfy_the_strict_contract() {
+        let (base, seen) = mock_write_server(true).await;
+        let server = Server { base, token: "tok".into(), user_id: "u1".into(), api_key: true, emby: true };
+
+        server.set_favorite("s1", true).await.unwrap();
+        server.set_favorite("s1", false).await.unwrap();
+        server.mark_played("s1", 1_794_988_458_775).await.unwrap();
+        server.now_playing("s1").await.unwrap();
+
+        let calls = seen.lock().unwrap().clone();
+        assert_eq!(calls.len(), 4, "{calls:?}");
+        assert!(calls[0].starts_with("POST /Users/u1/FavoriteItems/s1?") && calls[0].ends_with("{}"), "{calls:?}");
+        assert!(calls[1].starts_with("DELETE /Users/u1/FavoriteItems/s1?"), "{calls:?}");
+        assert!(calls[2].starts_with("POST /Users/u1/PlayedItems/s1?") && calls[2].ends_with("{}"), "{calls:?}");
+        assert!(!calls[2].contains("datePlayed"), "Emby rejette datePlayed : {calls:?}");
+        assert!(calls[3].starts_with("POST /Sessions/Playing?") && calls[3].contains("PlaySessionId"), "{calls:?}");
+    }
+
+    #[tokio::test]
+    async fn jellyfin_writes_keep_their_date_played() {
+        let (base, seen) = mock_write_server(false).await;
+        let server = Server { base, token: "tok".into(), user_id: "u1".into(), api_key: true, emby: false };
+
+        server.mark_played("s1", 1_794_988_458_775).await.unwrap();
+        server.set_favorite("s1", true).await.unwrap();
+
+        let calls = seen.lock().unwrap().clone();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert!(calls[0].contains("datePlayed=2026-11-18T07%3A54%3A18.775Z"), "{calls:?}");
+        assert!(calls[0].starts_with("POST /Users/u1/PlayedItems/s1?") && calls[0].ends_with("{}"), "{calls:?}");
+        assert!(calls[1].starts_with("POST /Users/u1/FavoriteItems/s1?") && calls[1].ends_with("{}"), "{calls:?}");
+    }
 
     #[test]
     fn reads_a_song() {

@@ -7,6 +7,7 @@
   import CoverImg from "#lib/components/ui/image/CoverImg.svelte";
   import { goto } from "$app/navigation";
   import { handlePlayTrack } from "#lib/actions/player/PlayerAction";
+  import { recordSearch } from "#lib/services/ai/ai.service";
   import { toQueue } from "#lib/mapper/queue/mapQueueTrack";
   import { sidebarStore } from "#lib/stores/ui/sidebar.store";
   import { t } from "#lib/i18n";
@@ -54,6 +55,11 @@
       // Champ modifié ou vidé pendant la recherche : ce résultat n'est plus le bon.
       if (demande !== query) return;
       results = r;
+      const searchProfil = $profilSelector.profilSelected?.id;
+      if (searchProfil != null && r.length) {
+        const ids = r.filter((x) => x.result_type === "track").map((x) => x.id);
+        recordSearch(searchProfil, demande, ids).catch(() => {});
+      }
       showDropdown = results.length > 0;
       selectedIndex = -1;
     } catch (e) {

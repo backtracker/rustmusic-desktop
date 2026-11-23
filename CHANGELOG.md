@@ -2,6 +2,18 @@
 
 ## [0.4.5] - en cours
 
+### Sortie audio
+- **Nouveau mode « ASIO · DSD natif » (Windows)** : un quatrième mode de sortie
+  envoie les fichiers DSD bit à bit au DAC via son pilote ASIO natif (sample
+  type `ASIOSTDSD*`), sans conversion PCM — le voyant « DSD natif » du DAC
+  s'allume (vérifié sur FiiO KA3). Le débit suit celui du fichier source
+  (DSD64/128/256/512) ; le pilote doit être fourni par le constructeur. Les
+  fichiers PCM continuent par le chemin exclusif/partagé habituel, sans ASIO.
+  En cas d'indisponibilité du pilote ou du mode DSD, repli automatique sur le
+  DoP (WASAPI) puis sur le partagé, sans popup. Nouveau réglage dans
+  Réglages → Audio → Mode de sortie ; l'app affiche le format négocié mais ne
+  prétend pas à elle-même l'état du voyant du DAC.
+
 ### Lecture à distance
 - **Intégrité du cache distant** : un fichier distant corrompu (même taille, trames abîmées) n'est plus rejoué indéfiniment. À l'écriture du cache, le fichier est décodé intégralement avant d'être promu (MD5/CRC) ; les fichiers valides reçoivent un marqueur `.verified`. À la réutilisation, un fichier sans marqueur subit un contrôle rapide puis une validation complète en arrière-plan : s'il est abîmé, il est supprimé et retéléchargé automatiquement. Le décodeur vérifie aussi les CRC de trames à la volée. La lecture pendant le téléchargement reste inchangée : aucune attente supplémentaire au démarrage.
 

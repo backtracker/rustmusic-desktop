@@ -40,6 +40,11 @@ export const settingsSections: SettingsSection[] = [
     labelKey: "settings.audio", hintKey: "settings.audio_hint", descKey: "settings.audio_desc",
     cles: ["wasapi_exclusive", "dsd_dop"],
   },
+  {
+    id: "ai", icon: "material-symbols:auto-awesome-rounded",
+    labelKey: "settings.ai", hintKey: "settings.ai_hint", descKey: "settings.ai_desc",
+    cles: ["ai_enabled", "ai_endpoint", "ai_api_key", "ai_model"],
+  },
   { id: "network", icon: "material-symbols:cast-rounded", labelKey: "settings.network", hintKey: "settings.network_hint", descKey: "settings.network_desc" },
   {
     id: "online", icon: "material-symbols:podcasts-rounded",

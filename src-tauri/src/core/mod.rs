@@ -213,3 +213,5 @@ pub mod scrobble {
     pub mod listenbrainz;
 }
 pub mod smart_playlist;
+/// «今日推荐» : aggregats de la bibliothèque → recipe LLM → sélection locale.
+pub mod daily_recommendation;

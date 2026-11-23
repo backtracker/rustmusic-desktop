@@ -10,6 +10,10 @@ import Carousel from "#lib/components/ui/carousel/Carousel.svelte";
 import MixCard from "#lib/components/mix/MixCard.svelte";
 import type { GenreMix } from "#lib/types/ui/library/genre/GenreMix";
 import type { AlbumListView } from "#lib/types/ui/library/album/AlbumListView";
+import { get } from "svelte/store";
+import { settingsStore } from "#lib/stores/settings/settings.store";
+import { profilSelector } from "#lib/stores/profil/profil.store";
+import { getDailyRecommendation, type DailyRecommendation } from "#lib/services/ai/ai.service";
 
 let { libraryId, genres, albums = [], hires }: { libraryId: number; genres: GenreMix[]; albums?: AlbumListView[]; hires: number } = $props();
 
@@ -17,8 +21,53 @@ const specs = $derived(mixesForYou(genres, hires, $t));
 const perso = $derived(createdMixes($playlistStore.playlists, $t));
 const decennies = $derived(decadeMixes(albums, $t));
 
+let daily = $state<DailyRecommendation | null>(null);
+let dailyLoading = $state(false);
+let dailyStarted = $state(false);
+
+const dailyEnabled = $derived($settingsStore.ai_enabled === "true");
+
+$effect(() => {
+  if (!dailyEnabled) {
+    daily = null;
+    dailyStarted = false;
+    dailyLoading = false;
+    return;
+  }
+  if (dailyStarted) return;
+  const profilId = get(profilSelector).profilSelected?.id;
+  if (profilId == null) return;
+  dailyStarted = true;
+  dailyLoading = true;
+  getDailyRecommendation(profilId, libraryId)
+    .then((rec) => { daily = rec; })
+    .catch(() => { daily = null; }) // échec silencieux : aucune carte, aucune notification
+    .finally(() => { dailyLoading = false; });
+});
+
 const lien = "shrink-0 text-sm font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer";
 </script>
+
+<!-- 「今日推荐」自有分类：生成成功后才出现，不占位、不混入任何混歌分类。 -->
+{#if daily}
+<section class="flex flex-col gap-4">
+  <div class="flex items-baseline justify-between gap-4">
+    <h2 class="text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">{$t('home.daily_recommend')}</h2>
+  </div>
+  <div class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-4 gap-4 @4xl:gap-5">
+    <MixCard
+      {libraryId}
+      cle="daily-{daily.playlist_id}"
+      source={{ playlistId: daily.playlist_id }}
+      type={daily.source === 'llm' ? $t('home.daily_recommend') : $t('home.daily_recommend_fallback')}
+      nom="今日推荐"
+      aide={daily.reason}
+      h={4}
+      variante="horizontale"
+    />
+  </div>
+</section>
+{/if}
 
 {#if specs.length > 0}
 <section class="flex flex-col gap-4">

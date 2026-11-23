@@ -23,6 +23,9 @@ mod types;
 mod wasapi_exclusive;
 #[cfg(target_os = "windows")]
 mod wasapi_low_latency;
+// ASIO natif DSD désactivé : le pilote KA3 n'a jamais démarré son moteur
+// (`ASIOStart` OK mais aucun bufferSwitch, sample position bloquée à 0).
+// Le module reste sur disque pour mémoire mais n'est plus compilé ni exposé.
 #[cfg(target_os = "windows")]
 pub use wasapi_exclusive::close_engine;
 #[cfg(target_os = "linux")]
@@ -125,8 +128,8 @@ where
 }
 
 pub use preference::{
-    current_preference, dop_enabled, set_dop_enabled, set_output_mode, set_shared_only,
-    set_wasapi_exclusive,
+    asio_dsd_selected, current_preference, dop_enabled, output_mode, set_dop_enabled,
+    set_output_mode, set_shared_only, set_wasapi_exclusive,
 };
 pub use traits::{AudioOutput, AudioOutputError};
 pub use types::{AudioBackend, PlaybackAtomics, SymphoniaSharedState};

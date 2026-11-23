@@ -16,12 +16,20 @@ pub struct Server {
     pub user_id: String,
     /// Le jeton est une clé d'API (sinon un jeton de session).
     pub api_key: bool,
+    /// Emby (contrairement à Jellyfin) exige un corps sur ses POST et rejette
+    /// le paramètre `datePlayed` : on adapte les écritures en conséquence.
+    pub emby: bool,
+}
+
+fn device_id() -> String {
+    let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "ordinateur".into());
+    format!("{:x}", md5::compute(format!("rustmusic-{host}")))
 }
 
 /// Identité de l'appli auprès du serveur (affichée dans ses « appareils »).
 fn authorization(token: Option<&str>) -> String {
     let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "ordinateur".into());
-    let device_id = format!("{:x}", md5::compute(format!("rustmusic-{host}")));
+    let device_id = device_id();
     let mut h = format!(
         "MediaBrowser Client=\"RustMusic\", Device=\"{host}\", DeviceId=\"{device_id}\", Version=\"{}\"",
         env!("CARGO_PKG_VERSION")
@@ -112,7 +120,7 @@ impl Server {
                 .and_then(|l| l.iter().find(|u| u.get("Name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(username.trim()))))
                 .ok_or("utilisateur introuvable sur ce serveur")?;
             let user_id = user.get("Id").and_then(Value::as_str).ok_or("utilisateur sans identifiant")?.to_string();
-            return Ok((Server { base: base.to_string(), token: key.to_string(), user_id, api_key: true }, info));
+            return Ok((Server { base: base.to_string(), token: key.to_string(), user_id, api_key: true, emby: false }, info));
         }
         let auth = read(
             with_auth(client().post(format!("{base}/Users/AuthenticateByName")), None)
@@ -124,7 +132,7 @@ impl Server {
         .await?;
         let token = auth.get("AccessToken").and_then(Value::as_str).ok_or("le serveur n'a pas rendu de jeton")?;
         let user_id = auth.pointer("/User/Id").and_then(Value::as_str).ok_or("le serveur n'a pas rendu l'utilisateur")?;
-        Ok((Server { base: base.to_string(), token: token.to_string(), user_id: user_id.to_string(), api_key: false }, info))
+        Ok((Server { base: base.to_string(), token: token.to_string(), user_id: user_id.to_string(), api_key: false, emby: false }, info))
     }
 
     /// Adresse complète, jeton en paramètre (flux, images : sans en-tête possible côté lecteur).

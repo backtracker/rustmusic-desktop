@@ -15,6 +15,9 @@ import type { SpecMix } from "#lib/config/mixes";
 
 /** Le menu d'un mix : nouveau tirage, le garder ; et pour un mix créé, le modifier ou le supprimer. */
 export function actionsMix(spec: SpecMix, libraryId: number): ActionMix[] {
+  // «今日推荐» est une playlist système : aucun menu (édition, suppression,
+  // nouveau tirage) ne doit être proposé dessus.
+  if (spec.system) return [];
   const tr = get(t);
   const actions: ActionMix[] = [
     { icone: "material-symbols:refresh-rounded", libelle: tr("mix_view.redraw"), agir: () => renew(libraryId, spec.cle) },

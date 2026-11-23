@@ -11,6 +11,7 @@
   import { settingsStore } from "#lib/stores/settings/settings.store";
   import { activeServers, currentSource } from "#lib/stores/source/source.store";
   import { handlePlayTrack } from "#lib/actions/player/PlayerAction";
+  import { recordSearch } from "#lib/services/ai/ai.service";
   import { toQueue } from "#lib/mapper/queue/mapQueueTrack";
   import { groupVersions, type SearchHit, type SearchResult } from "#lib/helper/search/searchVersions";
   import { composerHref } from "#lib/types/ui/library/composer/ComposerListView";
@@ -46,6 +47,11 @@
       const r = await invoke<SearchResult[]>("search", { query: q, limit: 50, profilId: $profilSelector.profilSelected?.id ?? 0, sourceId: $sourceFilter });
       if (q !== query) return;
       results = r;
+      const searchProfil = $profilSelector.profilSelected?.id;
+      if (searchProfil != null && r.length) {
+        const ids = r.filter((x) => x.result_type === "track").map((x) => x.id);
+        recordSearch(searchProfil, q, ids).catch(() => {});
+      }
       const paths = r.filter((x) => x.result_type === "track" && x.path).map((x) => x.path as string);
       const vues = paths.length ? await invoke<TrackListView[]>("get_tracks_view_by_paths", { paths }) : [];
       fiches = new Map(vues.map((v) => [v.path, v]));

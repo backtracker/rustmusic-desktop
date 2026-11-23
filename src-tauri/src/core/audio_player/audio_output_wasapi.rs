@@ -879,10 +879,11 @@ fn write_dop_block(
     channels: usize,
     marker_b: &mut bool,
     frames: usize,
+    bytes_per_sample: usize,
 ) {
     use crate::core::audio_decoder::dsd::dop_encoder::{dop_silence_payload, stamp_marker};
     output_bytes.clear();
-    output_bytes.reserve(frames * channels * 4);
+    output_bytes.reserve(frames * channels * bytes_per_sample);
     let mut idx = 0usize;
     for _ in 0..frames {
         let mk = *marker_b;
@@ -892,7 +893,21 @@ fn write_dop_block(
             } else {
                 dop_silence_payload()
             };
-            output_bytes.extend_from_slice(&stamp_marker(p, mk).to_le_bytes());
+            // Le mot DoP est dans les 24 bits de poids fort du i32 :
+            //   bits 31..24 = marqueur 0x05/0xFA, 23..8 = octets DSD, 7..0 = 0.
+            // En 24-in-32 on écrit les 4 octets tels quels (peu importe l'alignement,
+            // le DAC lit le mot de 24 bits à partir du marqueur). En 24 packed
+            // (S24_3LE) on décale d'un octet pour ne garder que [marqueur, hi, lo].
+            let word = stamp_marker(p, mk) as u32;
+            if bytes_per_sample == 3 {
+                output_bytes.extend_from_slice(&[
+                    (word >> 8) as u8,
+                    (word >> 16) as u8,
+                    (word >> 24) as u8,
+                ]);
+            } else {
+                output_bytes.extend_from_slice(&word.to_le_bytes());
+            }
             idx += 1;
         }
         *marker_b = !*marker_b; // le marqueur alterne à CHAQUE trame
@@ -939,14 +954,36 @@ where
         .get_iaudioclient()
         .map_err(|e| WasapiPlayerError::NoDevice(format!("get_iaudioclient: {e:?}")))?;
 
-    // ─── 2. WaveFormat 24-bit (stocké sur 32) au rate porteur DoP ───
-    // Même tolérance que le chemin PCM : garder le masque de canaux réellement
-    // accepté par le pilote, sinon `initialize_client` peut refuser le format.
-    let dop_fmt = WaveFormat::new(32, 24, SampleType::Int, carrier_rate as usize, channels as usize, None);
-    let wave_fmt = audio_client
-        .is_supported_exclusive_with_quirks(&dop_fmt)
-        .unwrap_or(dop_fmt);
+    // ─── 2. WaveFormat au rate porteur DoP : essayer les 3 représentations 24-bit ───
+    // Un DAC USB (KA3 inclus) n'accepte souvent QUE le 24-bit packed (S24_3LE)
+    // et refuse le 24-in-32. `is_supported_exclusive_with_quirks` ne teste pas
+    // cette variation : on la fait ici explicitement, sinon le stream est
+    // rejeté alors que le DAC sait parfaitement faire du DoP.
+    let mut chosen: Option<WaveFormat> = None;
+    for (stored, valid) in DOP_WAVE_CANDIDATES {
+        let fmt = WaveFormat::new(
+            *stored,
+            *valid,
+            SampleType::Int,
+            carrier_rate as usize,
+            channels as usize,
+            None,
+        );
+        if let Ok(supported) = audio_client.is_supported_exclusive_with_quirks(&fmt) {
+            log::info!(
+                "🎚️ DoP : porteur {carrier_rate} Hz accepté en {valid}-in-{stored} bits"
+            );
+            chosen = Some(supported);
+            break;
+        }
+    }
+    let wave_fmt = chosen.ok_or_else(|| {
+        WasapiPlayerError::InitFailed(format!(
+            "aucun format DoP 24-bit accepté au porteur {carrier_rate} Hz"
+        ))
+    })?;
     let bytes_per_frame = wave_fmt.get_blockalign() as usize;
+    let bytes_per_sample = bytes_per_frame / channels as usize;
 
     // ─── 3. Période + init exclusive event-driven ───
     let desired_period_hns: i64 = 200_000; // ~20 ms
@@ -983,7 +1020,7 @@ where
     if let Ok(buffer_frames) = audio_client.get_available_space_in_frames() {
         let bf = buffer_frames as usize;
         if bf > 0 {
-            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, bf);
+            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, bf, bytes_per_sample);
         }
     }
 
@@ -1019,7 +1056,7 @@ where
                 if let Ok(avail) = audio_client.get_available_space_in_frames() {
                     let avail = avail as usize;
                     if avail > 0 {
-                        write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, avail);
+                        write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, avail, bytes_per_sample);
                     }
                 }
             }
@@ -1045,7 +1082,7 @@ where
             let to_skip = consumer.occupied_len();
             consumer.skip(to_skip);
             drain_request.store(false, Ordering::Release);
-            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available);
+            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available, bytes_per_sample);
             continue;
         }
 
@@ -1054,7 +1091,7 @@ where
             let to_skip = consumer.occupied_len();
             consumer.skip(to_skip);
             seek_flush.store(false, Ordering::Release);
-            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available);
+            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available, bytes_per_sample);
             continue;
         }
 
@@ -1062,7 +1099,7 @@ where
         // consomme PAS la musique → le début n'est pas perdu. `audio_started`
         // signale la fin du warm-up (dé-fige le compteur côté frontend).
         if warmed < warmup_frames {
-            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available);
+            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available, bytes_per_sample);
             warmed += available;
             if warmed >= warmup_frames {
                 audio_started.store(true, Ordering::Relaxed);
@@ -1073,7 +1110,7 @@ where
 
         // Pause : silence DoP (le DAC reste locké en DSD).
         if is_paused.load(Ordering::Relaxed) {
-            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available);
+            write_dop_block(&render_client, &mut output_bytes, &[], channels as usize, &mut marker_b, available, bytes_per_sample);
             continue;
         }
 
@@ -1099,6 +1136,7 @@ where
             channels as usize,
             &mut marker_b,
             available,
+            bytes_per_sample,
         );
     }
 
@@ -1110,7 +1148,17 @@ where
     Ok(())
 }
 
-/// Vérifie qu'un DAC accepte le format porteur DoP (24-bit au `carrier_rate`)
+/// Représentations 24-bit essayées pour le porteur DoP, dans l'ordre.
+/// `is_supported_exclusive_with_quirks` ne teste que le masque de canaux et
+/// WAVEFORMATEX — PAS la variation 24-in-32 vs 24 packed. Or la plupart des
+/// DAC USB (FiiO KA3 inclus) n'exposent que S24_3LE (24 bits sur 3 octets).
+const DOP_WAVE_CANDIDATES: &[(usize, usize)] = &[
+    (32, 24), // S24_4LE — 24 bits dans un mot 32
+    (24, 24), // S24_3LE — 24 bits packed (KA3 et compagnie)
+    (32, 32), // S32_LE — repli, le mot DoP tient sans perte
+];
+
+/// Vérifie qu'un DAC accepte le format porteur DoP au `carrier_rate`
 /// en mode exclusive. Sert à décider DoP vs fallback DSD2PCM avant lecture.
 pub fn dop_format_supported(carrier_rate: u32, channels: u16, device_name: Option<String>) -> bool {
     run_on_mta_thread(move || {
@@ -1120,8 +1168,26 @@ pub fn dop_format_supported(carrier_rate: u32, channels: u16, device_name: Optio
         let audio_client = device
             .get_iaudioclient()
             .map_err(|e| format!("get_iaudioclient: {e:?}"))?;
-        let fmt = WaveFormat::new(32, 24, SampleType::Int, carrier_rate as usize, channels as usize, None);
-        Ok(audio_client.is_supported_exclusive_with_quirks(&fmt).is_ok())
+        for (stored, valid) in DOP_WAVE_CANDIDATES {
+            let fmt = WaveFormat::new(
+                *stored,
+                *valid,
+                SampleType::Int,
+                carrier_rate as usize,
+                channels as usize,
+                None,
+            );
+            if audio_client.is_supported_exclusive_with_quirks(&fmt).is_ok() {
+                log::info!(
+                    "🎚️ DoP : porteur {carrier_rate} Hz supporté en {valid}-in-{stored} bits"
+                );
+                return Ok(true);
+            }
+        }
+        log::warn!(
+            "🎚️ DoP : porteur {carrier_rate} Hz refusé pour toutes les représentations 24-bit"
+        );
+        Ok(false)
     })
     .unwrap_or(false)
 }
